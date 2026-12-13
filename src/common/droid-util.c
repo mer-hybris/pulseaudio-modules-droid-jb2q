@@ -2343,6 +2343,7 @@ void pa_droid_hw_mic_set_mute(pa_droid_hw_module *hw_module, bool muted) {
 
 bool pa_droid_hw_set_mode(pa_droid_hw_module *hw_module, audio_mode_t mode) {
     bool ret = true;
+    audio_mode_t old_mode;
 
     pa_assert(hw_module);
     pa_assert(hw_module->device);
@@ -2361,6 +2362,7 @@ bool pa_droid_hw_set_mode(pa_droid_hw_module *hw_module, audio_mode_t mode) {
     }
 
     pa_droid_hw_module_lock(hw_module);
+    old_mode = hw_module->state.mode;
     if (hw_module->device->set_mode(hw_module->device, mode) < 0) {
         ret = false;
         pa_log_warn("Failed to set mode.");
@@ -2378,6 +2380,16 @@ bool pa_droid_hw_set_mode(pa_droid_hw_module *hw_module, audio_mode_t mode) {
         hw_module->state.mode = mode;
     }
     pa_droid_hw_module_unlock(hw_module);
+
+    /* When leaving call or communication mode, drop the audio source that
+     * was forced by that mode (VOICE_CALL / VOICE_COMMUNICATION). Otherwise
+     * droid_set_audio_source() keeps returning the stored override, and the
+     * next capture stream is opened with AUDIO_SOURCE_VOICE_CALL while no
+     * call is active, which audio HALs reject (e.g. qcom start_input_stream
+     * fails with -EINVAL). */
+    if (ret && old_mode != mode &&
+        (old_mode == AUDIO_MODE_IN_CALL || old_mode == AUDIO_MODE_IN_COMMUNICATION))
+        droid_set_audio_source(hw_module, AUDIO_SOURCE_DEFAULT);
 
     /* Update possible audio source. */
     pa_droid_hw_set_input_device(hw_module, hw_module->state.input_device);
